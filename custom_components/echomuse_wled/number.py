@@ -12,8 +12,10 @@ import logging
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import EchoMuseWledError
 from .const import CONF_DEVICE_ID, DOMAIN, EFFECT_OFF
@@ -36,7 +38,7 @@ async def async_setup_entry(
     )
 
 
-class _EchoMuseWledParam(NumberEntity):
+class _EchoMuseWledParam(CoordinatorEntity, NumberEntity):
     _attr_has_entity_name = True
     _attr_native_min_value = 0
     _attr_native_max_value = 255
@@ -51,6 +53,7 @@ class _EchoMuseWledParam(NumberEntity):
         name: str,
         icon: str,
     ) -> None:
+        super().__init__(runtime.coordinator)
         self._runtime = runtime
         self._field = field
         self._attr_name = name
@@ -58,6 +61,10 @@ class _EchoMuseWledParam(NumberEntity):
         self._attr_unique_id = f"{entry.entry_id}_{field}"
         device_id = entry.data[CONF_DEVICE_ID]
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})
+
+    @property
+    def available(self) -> bool:
+        return self._runtime.available
 
     @property
     def native_value(self) -> int:
@@ -76,10 +83,7 @@ class _EchoMuseWledParam(NumberEntity):
                 intensity=self._runtime.intensity,
             )
         except EchoMuseWledError as err:
-            _LOGGER.error(
-                "Failed to re-apply %s=%s to running effect %r: %s",
-                self._field,
-                value,
-                self._runtime.current_effect,
-                err,
-            )
+            raise HomeAssistantError(
+                f"Could not re-apply {self._field}={int(value)} to the "
+                f"running {self._runtime.current_effect!r} effect: {err}"
+            ) from err

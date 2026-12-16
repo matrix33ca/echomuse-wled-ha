@@ -2,18 +2,23 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect to an EchoMuse controller",
-        "description": "Enter your EchoMuse controller's dashboard host/port, the device_id of the rooted Echo you want to control, and an admin token minted from the controller's own dashboard.",
+        "title": "Connect to a standalone EchoMuse controller",
+        "description": "This only works against a standalone EchoMuse controller, not the Home Assistant add-on (its admin login is unreachable there by design). Enter the controller's host/port, the device_id of the rooted Echo you want to control, and the username/password of an EchoMuse admin account.",
         "data": {
           "host": "Controller host or IP",
           "port": "Controller port",
           "device_id": "Device ID",
-          "admin_token": "Admin token"
+          "username": "Admin username",
+          "password": "Admin password"
         }
       }
     },
     "error": {
-      "cannot_connect": "Could not reach that host/port. Check the controller is running and reachable from Home Assistant."
+      "cannot_connect": "Could not reach that host/port. Check the controller is running and reachable from Home Assistant.",
+      "invalid_auth": "That username/password was rejected by the controller.",
+      "not_admin": "That account is signed in, but isn't an admin -- the wled_effect route needs admin access.",
+      "device_not_found": "No device with that ID exists on this controller.",
+      "unknown": "Unexpected error -- check the Home Assistant log for details."
     },
     "abort": {
       "already_configured": "This device is already configured."

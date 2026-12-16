@@ -1,23 +1,31 @@
 """Config flow for EchoMuse WLED Effects.
 
-No read-only endpoint exists on the controller yet to validate the host/
-token pair without side effects (every known route either starts or stops
-an effect), so this flow does a plain TCP reachability check on submit and
-otherwise trusts the input -- the entities themselves will surface an
-auth/connection error the first time a command actually fails.
+Validates for real, against the controller's actual auth endpoints, rather
+than a bare TCP check: logs in with the given username/password, confirms
+the account is an admin (required for the wled_effect route), and confirms
+the given device_id actually exists -- each with its own distinct error so
+a typo in any one field is obvious instead of surfacing as a silent failure
+the first time an effect is commanded.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
+import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 
-from .const import CONF_ADMIN_TOKEN, CONF_DEVICE_ID, DEFAULT_PORT, DOMAIN
+from .api import (
+    EchoMuseWledAuthError,
+    EchoMuseWledClient,
+    EchoMuseWledConnectionError,
+    EchoMuseWledDeviceNotFoundError,
+    EchoMuseWledForbiddenError,
+)
+from .const import CONF_DEVICE_ID, CONF_PASSWORD, CONF_USERNAME, DEFAULT_PORT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,25 +34,34 @@ STEP_USER_SCHEMA = vol.Schema(
         vol.Required("host"): str,
         vol.Required("port", default=DEFAULT_PORT): int,
         vol.Required(CONF_DEVICE_ID): str,
-        vol.Required(CONF_ADMIN_TOKEN): str,
+        vol.Required(CONF_USERNAME): str,
+        vol.Required(CONF_PASSWORD): str,
     }
 )
 
 
-async def _can_reach(hass: HomeAssistant, host: str, port: int) -> bool:
+async def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> None:
+    """Raise one of the EchoMuseWled* errors on the first thing that's wrong."""
+    session = aiohttp.ClientSession()
     try:
-        fut = asyncio.open_connection(host, port)
-        reader, writer = await asyncio.wait_for(fut, timeout=5)
-        writer.close()
-        return True
-    except (OSError, asyncio.TimeoutError):
-        return False
+        client = EchoMuseWledClient(
+            session=session,
+            host=user_input["host"],
+            port=user_input["port"],
+            device_id=user_input[CONF_DEVICE_ID],
+            username=user_input[CONF_USERNAME],
+            password=user_input[CONF_PASSWORD],
+        )
+        await client.ensure_admin()
+        await client.get_device()
+    finally:
+        await session.close()
 
 
 class EchoMuseWledConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for EchoMuse WLED Effects."""
 
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -55,8 +72,19 @@ class EchoMuseWledConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(unique_id)
             self._abort_if_unique_id_configured()
 
-            if not await _can_reach(self.hass, user_input["host"], user_input["port"]):
+            try:
+                await _validate(self.hass, user_input)
+            except EchoMuseWledConnectionError:
                 errors["base"] = "cannot_connect"
+            except EchoMuseWledAuthError:
+                errors["base"] = "invalid_auth"
+            except EchoMuseWledForbiddenError:
+                errors["base"] = "not_admin"
+            except EchoMuseWledDeviceNotFoundError:
+                errors[CONF_DEVICE_ID] = "device_not_found"
+            except Exception:  # noqa: BLE001 -- surface as a generic error, don't crash the flow
+                _LOGGER.exception("Unexpected error validating EchoMuse WLED setup")
+                errors["base"] = "unknown"
             else:
                 return self.async_create_entry(
                     title=f"EchoMuse WLED ({user_input[CONF_DEVICE_ID]})",
