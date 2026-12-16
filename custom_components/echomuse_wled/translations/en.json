@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to an EchoMuse controller",
+        "description": "Enter your EchoMuse controller's dashboard host/port, the device_id of the rooted Echo you want to control, and an admin token minted from the controller's own dashboard.",
+        "data": {
+          "host": "Controller host or IP",
+          "port": "Controller port",
+          "device_id": "Device ID",
+          "admin_token": "Admin token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach that host/port. Check the controller is running and reachable from Home Assistant."
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  }
+}
